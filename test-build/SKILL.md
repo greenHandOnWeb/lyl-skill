@@ -1,0 +1,121 @@
+---
+name: test-build
+description: >-
+  Use when the user explicitly invokes `/test-build` to publish the current
+  feature branch of a named project, or of the projects already involved in
+  the current development work, onto its test branch and deploy that test
+  build. dian-ysb-admin, chat-socket, and xxl-executor are in scope.
+disable-model-invocation: true
+version: 1.3.3
+---
+
+# 测试分支合并与部署
+
+## Overview
+
+`/test-build` 对每个目标仓库按顺序做四件事：未提交的先提交、推送当前分支、合并进测试分支并推送、再部署。`dian-ysb-admin` 的测试分支是 `dev` 且不部署。`chat-socket` 的测试分支是 `test`，只在 JumpServer 的 `ceshi42` 上用 `dcmn` 部署。`xxl-executor` 的测试分支是 `test`，只在同一台 `ceshi42` 上执行 `sh /opt/deploy/script/dboot.sh scm`。其余项目合并到 `test`，并触发 Jenkins `scm` 视图里对应的测试 Job。
+
+显式调用本 skill 就是执行授权。不要改走 `ysb-jenkins-deploy-gate`，不要再问「要不要部署」。
+
+**Violating the letter of the rules is violating the spirit of the rules.**
+
+## When to Use
+
+- 用户输入 `/test-build`
+- 用户点名项目，或当前开发上下文里已经确定涉及哪些仓库
+
+**不要用**：创建合并请求、部署正式/token 环境、回滚。
+
+## 文档分层
+
+| 文件 | 用途 |
+|---|---|
+| `SKILL.md` | 仓库选择、合并、部署分流 |
+| `references/jenkins.md` | Jenkins 登录、匹配 Job、带参数触发；含**已知项目→Job 对应表** |
+| `references/chat-socket.md` | `ceshi42` 上执行 `dcmn` |
+| `references/xxl-executor.md` | `ceshi42` 上执行 `dboot.sh scm` |
+
+部署前必须读对应 reference。禁止凭记忆改参数或改菜单选项。用户确认过的项目→Job 对应写入 `references/jenkins.md` 的已知表，下次优先用表，不再因同仓库多 Job 停问。用户确认过的 `dcmn` 菜单选项写入 `references/chat-socket.md`，下次按该文件选，不再为同一项停问。
+
+## 核心原则
+
+1. 先确定仓库列表，再对每个仓库独立执行。一个仓库失败不影响下一个，但失败的仓库不得部署。
+2. 有未提交改动时先提交，再推送。不改 git config，不 `--force`，不 `--no-verify`。
+3. 提交范围是当前分支上未提交的已跟踪改动和未跟踪的项目文件。排除密钥、`.env`、私钥、构建产物、日志和无关的 `.idea/`、`.vscode/`。排除后仍有已跟踪改动，或存在冲突标记时，该仓库停止。
+4. `detached HEAD`、当前分支是 `master` / `main` 时，该仓库停止并说明原因。
+5. 测试分支：仓库名或 `origin` 地址的 basename 为 `dian-ysb-admin`（含其 worktree）→ `dev`。其余 → `test`。
+6. 当前分支已经是目标测试分支时，只推送该分支，不要自己合并自己。
+7. 合并冲突则 `git merge --abort`，切回原分支，不推送测试分支，不部署。
+8. 合并与推送成功后才部署。`dian-ysb-admin` 到此结束。
+9. `chat-socket` 只走 `references/chat-socket.md`。禁止为它触发 Jenkins。
+10. `xxl-executor` 只走 `references/xxl-executor.md`。禁止为它触发 Jenkins，禁止执行 `dcmn`。
+11. 其余项目只走 `references/jenkins.md`。禁止触发 `txy-*`、`*tokentest*`、默认分支不是 `test` 的 Job，禁止 `build_type=rollback`。
+12. 在当前 worktree 里切走后，无论部署成败，都切回原来的功能分支。若测试分支被另一个 worktree 占用，只在那个 worktree 干净时过去合并，并把它留在测试分支上。
+
+## 选择仓库
+
+参数里带 `/` 的是分支名，不是项目。只处理用户点名的项目；这个分支只用来选择该项目里要推送的 worktree。别的仓库即使有同名分支，也不要提交、合并或部署。`chat-scoket` 按 `chat-socket` 处理。
+
+按下面顺序确定项目，命中即停：
+
+1. 用户这次点了项目名：只用这些项目。
+2. 没点名，但本轮开发已经确认过仓库列表：用那份列表。
+3. 否则用当前目录所在的 Git 仓库。
+
+定位目录：
+
+1. 当前 Git 根目录的文件夹名，或 `origin` URL 的 basename（去掉 `.git`）与项目名一致 → 用当前根目录。`dian-ysb-admin` 的 worktree 文件夹可以带后缀，只要 origin basename 是 `dian-ysb-admin`。
+2. 否则先用 `E:/work/<项目名>`，没有再看 `E:/work/end/<项目名>`，且必须是 Git 仓库。
+3. 仍找不到 → 该项目停止，向用户要路径。不要全盘搜索。
+
+用户给了分支名时，用该项目里已经检出这个分支的 worktree。有多个或一个都没有则停下问，不要改用别的分支，也不要去别的项目找同名分支。没给分支名时，推送当前目录对应的 worktree；当前目录不是该项目时，向用户要路径或分支。
+
+## 每个仓库的步骤
+
+在该仓库根目录执行。开始时记录 `original_branch`。
+
+1. `git status --porcelain=v1 -b`、`git diff` 与 `git rev-parse --abbrev-ref HEAD`。分支不符合核心原则就停止。
+2. 没有可提交的改动则跳过本步。否则 `git add` 核心原则第 3 条允许的文件，用简体中文 conventional commit 提交：`feat:` / `fix:` 等加中文描述。本轮或当前仓唯一的 `TAPD/<story_id>/` 能确定真实 `story_id` 时，第一行写成 `[<story_id>] <type>: <中文描述>`。没有真实 ID 时不编造前缀，也不加 `--story=` 占位。钩子失败则停止，不 `--amend`，不 `--no-verify`。
+3. 推送当前分支：`git push -u origin HEAD`。已是最新算成功。被拒绝则停止，不合并、不部署。
+4. 当前分支已经是测试分支时，跳过第 5–7 步，直接做第 8 步。
+5. `git fetch origin`。`origin/<测试分支>` 不存在则停止，不要用功能分支新建 `test` / `dev`。
+6. 需要合并时：
+   - `git switch <测试分支>`（本地没有则 `git switch -c <测试分支> --track origin/<测试分支>`）
+   - `git pull --ff-only origin <测试分支>`
+   - `git merge <original_branch> --no-edit`
+   - `git push origin <测试分支>`
+   - `git switch <original_branch>`
+7. `pull` 不能快进、`switch` 被脏文件挡住、或另一个 worktree 占用该分支且那个目录不干净：停止并说明，不重置、不删除别人的 worktree。
+8. 按核心原则 8–11 部署。
+
+## 合理化借口对照
+
+| 借口 | 现实 |
+|---|---|
+| “dian-ysb-admin 也触发一下 Jenkins” | 禁止。推送 `dev` 后结束。 |
+| “chat-socket 在 scm 视图里找 Job” | 禁止。只走 `ceshi42` 的 `dcmn`。 |
+| “xxl-executor 在 scm 里没有 Job，停下问 Job 名” | 禁止。它不走 Jenkins，只在 `ceshi42` 上执行 `dboot.sh scm`。 |
+| “xxl-executor 的菜单序号改成 1” | 禁止。确认序列是 `6`、`2`、`1`、`y`。 |
+| “dboot 和 dcmn 一样，用 dcmn” | 禁止。`xxl-executor` 只用 `dboot.sh scm`。 |
+| “有未提交改动就停下来等用户” | 先提交再推送。密钥、`.env` 和构建产物除外。 |
+| “别的仓库也有这个分支，一起做” | 禁止。只处理点名的项目。 |
+| “测试分支落后了，force push 对齐” | 禁止。 |
+| “drug-flow 的 txy Job 也能部署” | 禁止。那是 master/main。 |
+| “两个 Job 都像，都点一次” | 禁止。多个匹配就停下问。 |
+| “菜单序号应该还是 1 和 2” | 项目和分支按屏幕上的名称选 `chat-socket` 和目标分支。第一台目标服务器已确认是 `2) 192.168.0.42`。随后「以上信息是否正确？(y/n)？」答 `y`（「所有服务器」仍显示 `192.168.0.70` 时也答 `y`）。「是否继续部署到其他服务器？(y/n)？」答 `y`，不要答 `yes`。按 `references/chat-socket.md` 执行，不要再停下来问。 |
+
+## Red Flags — 立刻停下
+
+- 对 `dian-ysb-admin` 打开 Jenkins 构建
+- 对 `chat-socket` 触发 Jenkins，或在非 `ceshi42` 上执行 `dcmn`
+- 对 `xxl-executor` 触发 Jenkins，执行 `dcmn`，或在非 `ceshi42` 上执行 `dboot.sh`
+- `build_type` 不是 `deploy`，或 Job 名以 `txy-` 开头、含 `tokentest`
+- 冲突后仍推送测试分支或仍部署
+- 有可提交改动却不提交就推送
+- 提交密钥、`.env` 或构建产物
+- force push、reset、clean
+- 当前分支是 `master` / `main` 仍去合并
+
+## 输出
+
+每个仓库用这组字段汇报：项目、目录、原分支、提交结果（无改动 / hash / 失败原因）、测试分支、推送结果、合并结果、部署方式（无 / Jenkins Job 与构建号 / dcmn / dboot）、失败原因。全部仓库结束后停，不要流转 TAPD。
