@@ -6,7 +6,7 @@ description: >-
   the current development work, onto its test branch and deploy that test
   build. dian-ysb-admin, chat-socket, and xxl-executor are in scope.
 disable-model-invocation: true
-version: 1.3.3
+version: 1.3.4
 ---
 
 # 测试分支合并与部署
@@ -50,7 +50,7 @@ version: 1.3.3
 9. `chat-socket` 只走 `references/chat-socket.md`。禁止为它触发 Jenkins。
 10. `xxl-executor` 只走 `references/xxl-executor.md`。禁止为它触发 Jenkins，禁止执行 `dcmn`。
 11. 其余项目只走 `references/jenkins.md`。禁止触发 `txy-*`、`*tokentest*`、默认分支不是 `test` 的 Job，禁止 `build_type=rollback`。
-12. 在当前 worktree 里切走后，无论部署成败，都切回原来的功能分支。若测试分支被另一个 worktree 占用，只在那个 worktree 干净时过去合并，并把它留在测试分支上。
+12. 在当前 worktree 里切走后，无论部署成败，都切回原来的功能分支。若测试分支被另一个 worktree 占用，过去合并，并把它留在测试分支上。判断该目录是否挡住合并时，忽略未跟踪的非业务文件，不要因此停止，也不要 `git add`、修改或删除它们。非业务文件包括提交说明草稿（`commit-msg-*.txt`、`MERGE_MSG*.txt` 及同类 `*.txt` 草稿）、日志和无关的 `.idea/`、`.vscode/`。已跟踪的业务改动、冲突标记，或会挡住 `switch` / `merge` 的未跟踪业务文件，仍然停止。
 
 ## 选择仓库
 
@@ -85,7 +85,7 @@ version: 1.3.3
    - `git merge <original_branch> --no-edit`
    - `git push origin <测试分支>`
    - `git switch <original_branch>`
-7. `pull` 不能快进、`switch` 被脏文件挡住、或另一个 worktree 占用该分支且那个目录不干净：停止并说明，不重置、不删除别人的 worktree。
+7. `pull` 不能快进、`switch` / `merge` 被已跟踪改动或未跟踪的业务文件挡住：停止并说明，不重置、不删除别人的 worktree。未跟踪的非业务文件（见核心原则 12）不构成阻挡，继续合并。
 8. 按核心原则 8–11 部署。
 
 ## 合理化借口对照
@@ -98,6 +98,7 @@ version: 1.3.3
 | “xxl-executor 的菜单序号改成 1” | 禁止。确认序列是 `6`、`2`、`1`、`y`。 |
 | “dboot 和 dcmn 一样，用 dcmn” | 禁止。`xxl-executor` 只用 `dboot.sh scm`。 |
 | “有未提交改动就停下来等用户” | 先提交再推送。密钥、`.env` 和构建产物除外。 |
+| “测试分支目录有 commit-msg / MERGE_MSG 草稿，不干净，停止” | 禁止。这些是未跟踪的非业务文件，忽略并继续合并，不要提交或删除它们。 |
 | “别的仓库也有这个分支，一起做” | 禁止。只处理点名的项目。 |
 | “测试分支落后了，force push 对齐” | 禁止。 |
 | “drug-flow 的 txy Job 也能部署” | 禁止。那是 master/main。 |

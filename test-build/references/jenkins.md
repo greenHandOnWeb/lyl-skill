@@ -19,11 +19,12 @@
 | 项目名 | Jenkins Job | origin 参考 |
 |---|---|---|
 | `admin` | `scm-admin-test` | `…/php/admin.git` |
+| `admin-java` | `scm-admin-java-test` | `…/oms/scm/admin-java.git` |
 | `scm-setting` | `scm-setting-test` | `…/oms/scm/scm-setting.git` |
 
 用户若当场指定了 Job 名，以当场指定为准，并可按同样格式把新对应补进本表。
 
-注意：`scm-admin-php-test` 的 `GitUrl` 也指向 `php/admin.git`，但**不要**选它；`admin` 固定用 `scm-admin-test`。
+注意：`scm-admin-php-test` 的 `GitUrl` 也指向 `php/admin.git`，但**不要**选它；`admin` 固定用 `scm-admin-test`。`scm-admin-java-others-test` 指向 `admin-java-others.git`，**不要**选它；`admin-java` 固定用 `scm-admin-java-test`。
 
 ## 选择 Job
 
