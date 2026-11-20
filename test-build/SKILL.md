@@ -6,14 +6,14 @@ description: >-
   the current development work, onto its test branch and deploy that test
   build. dian-ysb-admin, chat-socket, and xxl-executor are in scope.
 disable-model-invocation: true
-version: 1.3.4
+version: 1.3.6
 ---
 
 # 测试分支合并与部署
 
 ## Overview
 
-`/test-build` 对每个目标仓库按顺序做四件事：未提交的先提交、推送当前分支、合并进测试分支并推送、再部署。`dian-ysb-admin` 的测试分支是 `dev` 且不部署。`chat-socket` 的测试分支是 `test`，只在 JumpServer 的 `ceshi42` 上用 `dcmn` 部署。`xxl-executor` 的测试分支是 `test`，只在同一台 `ceshi42` 上执行 `sh /opt/deploy/script/dboot.sh scm`。其余项目合并到 `test`，并触发 Jenkins `scm` 视图里对应的测试 Job。
+`/test-build` 对每个目标仓库按顺序做四件事：未提交的先提交、推送当前分支、合并进测试分支并推送、再部署。`dian-ysb-admin` 与 `shoppc`（药师帮 PC 采购 SPA）的测试分支是 `dev`，合并推送后**不部署**。`chat-socket` 的测试分支是 `test`，只在 JumpServer 的 `ceshi42` 上用 `dcmn` 部署。`xxl-executor` 的测试分支是 `test`，只在同一台 `ceshi42` 上执行 `sh /opt/deploy/script/dboot.sh scm`。其余项目合并到 `test`，并触发 Jenkins `scm` 视图里对应的测试 Job。
 
 显式调用本 skill 就是执行授权。不要改走 `ysb-jenkins-deploy-gate`，不要再问「要不要部署」。
 
@@ -43,14 +43,15 @@ version: 1.3.4
 2. 有未提交改动时先提交，再推送。不改 git config，不 `--force`，不 `--no-verify`。
 3. 提交范围是当前分支上未提交的已跟踪改动和未跟踪的项目文件。排除密钥、`.env`、私钥、构建产物、日志和无关的 `.idea/`、`.vscode/`。排除后仍有已跟踪改动，或存在冲突标记时，该仓库停止。
 4. `detached HEAD`、当前分支是 `master` / `main` 时，该仓库停止并说明原因。
-5. 测试分支：仓库名或 `origin` 地址的 basename 为 `dian-ysb-admin`（含其 worktree）→ `dev`。其余 → `test`。
+5. 测试分支：仓库名或 `origin` 地址的 basename 为 `dian-ysb-admin`（含其 worktree）或 `shoppc`（含其 worktree，`origin` 多为 `…/shoppc.git`）→ `dev`。其余 → `test`。
 6. 当前分支已经是目标测试分支时，只推送该分支，不要自己合并自己。
 7. 合并冲突则 `git merge --abort`，切回原分支，不推送测试分支，不部署。
-8. 合并与推送成功后才部署。`dian-ysb-admin` 到此结束。
+8. 合并与推送成功后才部署。`dian-ysb-admin`、`shoppc` 到此结束（不触发 Jenkins）。
 9. `chat-socket` 只走 `references/chat-socket.md`。禁止为它触发 Jenkins。
 10. `xxl-executor` 只走 `references/xxl-executor.md`。禁止为它触发 Jenkins，禁止执行 `dcmn`。
 11. 其余项目只走 `references/jenkins.md`。禁止触发 `txy-*`、`*tokentest*`、默认分支不是 `test` 的 Job，禁止 `build_type=rollback`。
 12. 在当前 worktree 里切走后，无论部署成败，都切回原来的功能分支。若测试分支被另一个 worktree 占用，过去合并，并把它留在测试分支上。判断该目录是否挡住合并时，忽略未跟踪的非业务文件，不要因此停止，也不要 `git add`、修改或删除它们。非业务文件包括提交说明草稿（`commit-msg-*.txt`、`MERGE_MSG*.txt` 及同类 `*.txt` 草稿）、日志和无关的 `.idea/`、`.vscode/`。已跟踪的业务改动、冲突标记，或会挡住 `switch` / `merge` 的未跟踪业务文件，仍然停止。
+13. **禁止把 `dev` / `test`（集成分支）合入特性分支**：本 skill 只做 **特性分支 → 集成分支**。切回 `original_branch` 后结束；不得在特性分支上 `git merge dev` / `git merge test` / `git pull origin dev` 以「与测试分支对齐」。特性线需要基线更新时只可 `merge origin/master`（或用户另行指定的正式基线）。
 
 ## 选择仓库
 
@@ -84,7 +85,7 @@ version: 1.3.4
    - `git pull --ff-only origin <测试分支>`
    - `git merge <original_branch> --no-edit`
    - `git push origin <测试分支>`
-   - `git switch <original_branch>`
+   - `git switch <original_branch>`（**不得**再 `merge` 集成分支回特性分支，见核心原则 13）
 7. `pull` 不能快进、`switch` / `merge` 被已跟踪改动或未跟踪的业务文件挡住：停止并说明，不重置、不删除别人的 worktree。未跟踪的非业务文件（见核心原则 12）不构成阻挡，继续合并。
 8. 按核心原则 8–11 部署。
 
@@ -93,21 +94,24 @@ version: 1.3.4
 | 借口 | 现实 |
 |---|---|
 | “dian-ysb-admin 也触发一下 Jenkins” | 禁止。推送 `dev` 后结束。 |
+| “shoppc 合并 dev 后还要跑 Jenkins” | 禁止。`shoppc` 与 `dian-ysb-admin` 一样，推送 `dev` 后结束。 |
 | “chat-socket 在 scm 视图里找 Job” | 禁止。只走 `ceshi42` 的 `dcmn`。 |
 | “xxl-executor 在 scm 里没有 Job，停下问 Job 名” | 禁止。它不走 Jenkins，只在 `ceshi42` 上执行 `dboot.sh scm`。 |
-| “xxl-executor 的菜单序号改成 1” | 禁止。确认序列是 `6`、`2`、`1`、`y`。 |
+| “xxl-executor 的菜单序号改成 1” | 禁止改**项目**序号；确认序列仍是 `6`(xxl-executor)、`2`(test)、`1`(第一个目标服务器，即使显示 192.168.0.41)、`y`。详见 `references/xxl-executor.md`。 |
 | “dboot 和 dcmn 一样，用 dcmn” | 禁止。`xxl-executor` 只用 `dboot.sh scm`。 |
 | “有未提交改动就停下来等用户” | 先提交再推送。密钥、`.env` 和构建产物除外。 |
 | “测试分支目录有 commit-msg / MERGE_MSG 草稿，不干净，停止” | 禁止。这些是未跟踪的非业务文件，忽略并继续合并，不要提交或删除它们。 |
 | “别的仓库也有这个分支，一起做” | 禁止。只处理点名的项目。 |
 | “测试分支落后了，force push 对齐” | 禁止。 |
+| “合完 `dev`/`test` 后把集成分支 merge 回特性分支，保持两边一致” | 禁止。单向 **特性 → 集成分支**；解冲突只在集成分支上完成并推送，切回特性分支后不要 `merge dev`/`test`。要对齐正式线用 `merge origin/master`。 |
+| “在特性分支上 pull origin dev 拿最新联调代码” | 禁止。同上，会把并行联调整棵树吃进特性线。 |
 | “drug-flow 的 txy Job 也能部署” | 禁止。那是 master/main。 |
 | “两个 Job 都像，都点一次” | 禁止。多个匹配就停下问。 |
 | “菜单序号应该还是 1 和 2” | 项目和分支按屏幕上的名称选 `chat-socket` 和目标分支。第一台目标服务器已确认是 `2) 192.168.0.42`。随后「以上信息是否正确？(y/n)？」答 `y`（「所有服务器」仍显示 `192.168.0.70` 时也答 `y`）。「是否继续部署到其他服务器？(y/n)？」答 `y`，不要答 `yes`。按 `references/chat-socket.md` 执行，不要再停下来问。 |
 
 ## Red Flags — 立刻停下
 
-- 对 `dian-ysb-admin` 打开 Jenkins 构建
+- 对 `dian-ysb-admin`、`shoppc` 打开 Jenkins 构建
 - 对 `chat-socket` 触发 Jenkins，或在非 `ceshi42` 上执行 `dcmn`
 - 对 `xxl-executor` 触发 Jenkins，执行 `dcmn`，或在非 `ceshi42` 上执行 `dboot.sh`
 - `build_type` 不是 `deploy`，或 Job 名以 `txy-` 开头、含 `tokentest`
@@ -116,6 +120,7 @@ version: 1.3.4
 - 提交密钥、`.env` 或构建产物
 - force push、reset、clean
 - 当前分支是 `master` / `main` 仍去合并
+- 在特性分支上 `merge` / `pull` 集成分支（`dev` / `test`），包括在集成分支上解完冲突后「顺手同步回 feat」
 
 ## 输出
 
