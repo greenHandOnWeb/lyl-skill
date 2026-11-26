@@ -19,6 +19,7 @@
 | 项目名 | Jenkins Job | origin 参考 |
 |---|---|---|
 | `admin` | `scm-admin-test` | `…/php/admin.git` |
+| `admin-web` | `scm-admin-web-test` | `…/php/admin-web.git` |
 | `admin-java` | `scm-admin-java-test` | `…/oms/scm/admin-java.git` |
 | `scm-setting` | `scm-setting-test` | `…/oms/scm/scm-setting.git` |
 

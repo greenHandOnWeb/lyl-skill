@@ -41,6 +41,7 @@ version: 1.0.0
 |---|---|
 | dian-ysb-admin | dian-ysb-admin |
 | admin、amdin | scm-admin-pro |
+| admin-web | scm-admin-web |
 | xxl-executor | scm-xxl-executor |
 | scm-setting | scm-setting |
 | admin-java | scm-admin-java |
