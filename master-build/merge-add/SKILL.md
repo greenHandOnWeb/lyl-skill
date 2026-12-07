@@ -5,7 +5,7 @@ description: >-
   origin/master into a named feature branch and open the GitLab merge request
   for that project and branch on http://remote.ysbang.cn/.
 disable-model-invocation: true
-version: 1.0.0
+version: 1.1.0
 ---
 
 # 合并 master 并提 MR
@@ -30,8 +30,9 @@ version: 1.0.0
 |---|---|---|
 | 分支名称 | 是 | 要更新并提 MR 的特性分支。用户说「当前分支」时，用当前仓库 `HEAD` 的分支名 |
 | 项目名称 | 是 | 仓库名，不是服务名 |
+| 合并标题 | 否 | 给了就作为这次 `git merge` 的提交说明。原文使用，不润色、不追加 |
 
-只缺一项就只问那一项。当前目录刚好是某个仓库、或当前检出了某个分支，**不算**用户已经给了项目名或分支名，除非用户点了名或说了「当前分支」。
+只缺必填项才问。合并标题没给就不要问，也不要编。多个项目没分别给标题，就共用这一条。当前目录刚好是某个仓库、或当前检出了某个分支，**不算**用户已经给了项目名或分支名，除非用户点了名或说了「当前分支」。
 
 ## 定位仓库
 
@@ -51,12 +52,18 @@ version: 1.0.0
 
 1. `git status --porcelain=v1 -b`。有未提交改动（已跟踪或未跟踪的项目文件）→ 停止并列出，不提交、不 stash、不合并。密钥、`.env`、构建产物同样不要提交。
 2. `git fetch origin master`。没有 `origin/master` → 停止，不要改用 `main`，不要新建 `master`。
-3. `git merge origin/master --no-edit`。
-4. `Already up to date` 算成功。出现冲突：不要选边、不要 `--abort`（留给用户在当前合并中处理），不要推送，不要提 MR。列出冲突文件后停止。
-5. 合并成功后推送，并让 GitLab 创建 MR（一次推送完成）：
+3. 用户给了合并标题：`git merge origin/master --no-ff -m "<标题原文>"`。这句原文就是合并提交说明的全部内容。不要加 `--no-edit`，不要改写，不要在后面追加 TAPD 占位或其它句子。`--no-ff` 必须加，否则快进不会生成合并提交，标题就用不上。没给标题：`git merge origin/master --no-edit`，不要加 `--no-ff`，也不要编标题。
+4. `Already up to date` 算成功，此时没有新的合并提交，不要改写历史提交的说明。出现冲突：不要选边、不要 `--abort`（留给用户在当前合并中处理），不要推送，不要提 MR。列出冲突文件后停止。冲突时合并提交还没生成，标题还没写上。
+5. 合并成功后推送，并让 GitLab 创建 MR（一次推送完成）。没给标题：
 
 ```text
 git push -u origin HEAD -o merge_request.create -o merge_request.target=master
+```
+
+给了标题时，MR 标题用同一句原文：
+
+```text
+git push -u origin HEAD -o merge_request.create -o merge_request.target=master -o merge_request.title=<标题原文>
 ```
 
 禁止 `--force`、`--force-with-lease`、`--no-verify`。禁止 `rebase`。禁止 `git merge` 进本地 `master`。推送被拒绝 → 停止，不提 MR。
@@ -73,7 +80,7 @@ git push -u origin HEAD -o merge_request.create -o merge_request.target=master
 2. 落在登录页，或地址含 `sign_in` / `openid_connect` / 登录 → 停下，请用户在**当前这个浏览器标签**里登录。不要索要、保存或代填密码。用户确认已登录后，从第 1 步重来。
 3. 列表里已有源分支是该分支、目标分支是 `master` 的开放 MR → 打开它，用地址栏 URL，不要再新建。
 4. 没有则打开新建页：`http://remote.ysbang.cn/<项目路径>/-/merge_requests/new?merge_request[source_branch]=<分支>&merge_request[target_branch]=master`。源分支必须是用户给的分支，目标分支必须是 `master`。页面若改写了这两项，改回去；改不回去就停止。
-5. 标题为空时，用该分支相对 `origin/master` 的最新提交标题原文。不要编 TAPD ID，不要勾选删除源分支，不要点「创建并合并」或 Merge。
+5. 用户给了合并标题时，标题框改成这句原文，页面预填了别的也要改掉。没给标题且标题为空时，才用该分支相对 `origin/master` 的最新提交标题原文。不要编 TAPD ID，不要勾选删除源分支，不要点「创建并合并」或 Merge。已有开放 MR 时不要新建；若用户给了标题而这条 MR 的标题不是这句原文，把标题改成原文后保存。
 6. 点「创建合并请求」或 `Create merge request`。创建后地址应是 `/-/merge_requests/<数字>`。用这个最终 URL。
 
 ## 合理化借口对照
@@ -90,6 +97,11 @@ git push -u origin HEAD -o merge_request.create -o merge_request.target=master
 | “已经有一条 MR，再提一条新的” | 禁止。输出已有的那条链接。 |
 | “登录页用记得的密码填进去” | 禁止。让用户在当前标签登录。 |
 | “顺手做发版申请或部署” | 禁止。给出 MR 链接后结束。 |
+| “标题只写进 MR，merge 仍用 --no-edit” | 禁止。给了标题，merge 提交说明就是这句原文。 |
+| “没给标题先问一句” | 禁止。可选。没给就 `--no-edit`。 |
+| “快进用不了 -m，所以不加 --no-ff” | 禁止。给了标题就必须 `--no-ff -m`。 |
+| “标题润色一下或补上 TAPD 占位” | 禁止。原文，不加字。 |
+| “Already up to date 仍改写上一次提交的说明” | 禁止。没有新的合并提交就不动历史。 |
 
 ## Red Flags — 立刻停下
 
@@ -101,6 +113,9 @@ git push -u origin HEAD -o merge_request.create -o merge_request.target=master
 - MR 目标分支不是 `master`
 - 没有 `/merge_requests/` 链接却汇报成功
 - 未登录却代填账号密码
+- 用户给了合并标题，merge 仍用 `--no-edit` 或默认 `Merge …` 说明
+- 给了标题却没有 `--no-ff`，快进把标题丢掉
+- 没给标题却编一条，或改写用户给出的标题
 
 ## 输出
 
@@ -114,6 +129,7 @@ git push -u origin HEAD -o merge_request.create -o merge_request.target=master
 | 项目 | … |
 | 目录 | … |
 | 分支 | … |
+| 合并标题 | 用户原文 / 未提供 |
 | 合并 origin/master | 已是最新 / 已合并 / 冲突（文件） / 失败（原文） |
 | 推送 | 成功 / 已是最新 / 失败（原文） |
 | MR | http://remote.ysbang.cn/…/-/merge_requests/… 或 未创建 |
